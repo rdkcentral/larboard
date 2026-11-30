@@ -7,6 +7,7 @@ trap 'echo "ERROR: Build failed at line $LINENO" >&2' ERR
 # Generated SDK, dependency checkouts and build outputs stay in this workspace.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDK_URL="https://artifactory.rdkcentral.com/artifactory/cov_larboard/oecore-installer.tar.gz"
+SHARED_VOLUME_DIR="/mnt/L2_CONTAINER_SHARED_VOLUME"
 SDK_DOWNLOAD_DIR="$ROOT_DIR/sdk-installer"
 SDK_ARCHIVE="$SDK_DOWNLOAD_DIR/oecore-installer.tar.gz"
 SDK_INSTALLER="$SDK_DOWNLOAD_DIR/oecore-x86_64-armv7at2hf-neon-toolchain-1.0.sh"
@@ -38,13 +39,20 @@ echo "Phase 1: Install the Yocto SDK"
 if [[ ! -f "$SDK_SETUP" ]]; then
     [[ ! -e "$SDK_DIR" && ! -L "$SDK_DIR" ]] ||
         fail "SDK directory exists without its environment setup file. Inspect it before reinstalling: $SDK_DIR"
-    [[ -n "${ARTIFACTORY_TOKEN:-}" ]] ||
-        fail "ARTIFACTORY_TOKEN is required to download the SDK."
     mkdir -p "$SDK_DOWNLOAD_DIR"
-    echo "Downloading SDK from Artifactory..."
-    curl --fail --location --show-error \
-        --header "Authorization: Bearer $ARTIFACTORY_TOKEN" \
-        "$SDK_URL" -o "$SDK_ARCHIVE"
+    if [[ -d "$SHARED_VOLUME_DIR" ]]; then
+        [[ -f "$SHARED_VOLUME_DIR/oecore-installer.tar.gz" ]] ||
+            fail "SDK archive not found in shared volume: $SHARED_VOLUME_DIR/oecore-installer.tar.gz"
+        echo "Copying SDK from $SHARED_VOLUME_DIR..."
+        cp "$SHARED_VOLUME_DIR/oecore-installer.tar.gz" "$SDK_ARCHIVE"
+    else
+        [[ -n "${ARTIFACTORY_TOKEN:-}" ]] ||
+            fail "ARTIFACTORY_TOKEN is required to download the SDK."
+        echo "Downloading SDK from Artifactory..."
+        curl --fail --location --show-error \
+            --header "Authorization: Bearer $ARTIFACTORY_TOKEN" \
+            "$SDK_URL" -o "$SDK_ARCHIVE"
+    fi
     tar -xzf "$SDK_ARCHIVE" -C "$SDK_DOWNLOAD_DIR" \
         oecore-x86_64-armv7at2hf-neon-toolchain-1.0.sh
     [[ -f "$SDK_INSTALLER" ]] ||

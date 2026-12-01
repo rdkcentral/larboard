@@ -38,13 +38,17 @@ echo "Phase 1: Install the Yocto SDK"
 if [[ ! -f "$SDK_SETUP" ]]; then
     [[ ! -e "$SDK_DIR" && ! -L "$SDK_DIR" ]] ||
         fail "SDK directory exists without its environment setup file. Inspect it before reinstalling: $SDK_DIR"
-    [[ -n "${ARTIFACTORY_TOKEN:-}" ]] ||
-        fail "ARTIFACTORY_TOKEN is required to download the SDK."
     mkdir -p "$SDK_DOWNLOAD_DIR"
-    echo "Downloading SDK from Artifactory..."
-    curl --fail --location --show-error \
-        --header "Authorization: Bearer $ARTIFACTORY_TOKEN" \
-        "$SDK_URL" -o "$SDK_ARCHIVE"
+    if [[ -f "$SDK_ARCHIVE" ]]; then
+        echo "Using existing SDK archive: $SDK_ARCHIVE"
+    else
+        [[ -n "${ARTIFACTORY_TOKEN:-}" ]] ||
+            fail "ARTIFACTORY_TOKEN is required to download the SDK."
+        echo "Downloading SDK from Artifactory..."
+        curl --fail --location --show-error \
+            --header "Authorization: Bearer $ARTIFACTORY_TOKEN" \
+            "$SDK_URL" -o "$SDK_ARCHIVE"
+    fi
     tar -xzf "$SDK_ARCHIVE" -C "$SDK_DOWNLOAD_DIR" \
         oecore-x86_64-armv7at2hf-neon-toolchain-1.0.sh
     [[ -f "$SDK_INSTALLER" ]] ||

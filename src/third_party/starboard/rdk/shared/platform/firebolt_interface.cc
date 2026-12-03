@@ -218,7 +218,42 @@ std::optional<std::string> FireboltInterface::FireboltDevice::firmware_version()
 }
 
 std::optional<bool> FireboltInterface::FireboltDevice::is_disconnected() {
-  return {};
+  std::unique_lock<std::mutex> lock { mutex_ };
+
+  if (!is_disconnected_.has_value() && !on_connected_changed_id_.has_value()) {
+    auto &network = Firebolt::IFireboltAccessor::Instance().NetworkInterface();
+
+    is_disconnected_ = false;
+
+    lock.unlock();
+    auto subscribe_result = network.subscribeOnConnectedChanged([this](bool connected) {
+      set_is_disconnected(!connected);
+    });
+    lock.lock();
+    if (!subscribe_result) {
+      SB_LOG(ERROR) << "Network.OnConnectedChanged subscription failed; error code="
+                    << subscribe_result.error();
+    } else {
+      on_connected_changed_id_ = *subscribe_result;
+    }
+
+    lock.unlock();
+    auto connected = network.connected();
+    lock.lock();
+    if (!connected) {
+      SB_LOG(ERROR) << "Initial network.connected() read failed; error code="
+                    << connected.error();
+    } else {
+      is_disconnected_ = !*connected;
+    }
+  }
+
+  return is_disconnected_;
+}
+
+void FireboltInterface::FireboltDevice::set_is_disconnected(bool is_disconnected) {
+  std::unique_lock<std::mutex> lock { mutex_ };
+  is_disconnected_ = is_disconnected;
 }
 
 void FireboltInterface::FireboltDevice::init() {
@@ -255,6 +290,7 @@ void FireboltInterface::FireboltDevice::init() {
 void FireboltInterface::FireboltDevice::unsubscribe() {
   std::optional<uint64_t> on_hdr_format_changed_id;
   std::optional<uint64_t> on_video_resolution_changed_id;
+  std::optional<uint64_t> on_connected_changed_id;
   {
     std::unique_lock<std::mutex> lock { mutex_ };
     on_hdr_format_changed_id = std::exchange(on_hdr_format_changed_id_, std::nullopt);
@@ -270,12 +306,23 @@ void FireboltInterface::FireboltDevice::unsubscribe() {
     if (!result) {
       SB_LOG(ERROR) << "Failed to unsubscribe from OnResolutionChanged, error code = " << result.error();
     }
+    on_connected_changed_id = std::exchange(on_connected_changed_id_, std::nullopt);
+    is_disconnected_.reset();
   }
   auto &device = Firebolt::IFireboltAccessor::Instance().DeviceInterface();
   if (on_hdr_format_changed_id.has_value()) {
     auto result = device.unsubscribe(*on_hdr_format_changed_id);
     if (!result) {
       SB_LOG(ERROR) << "Failed to unsubscribe from OnHdrChanged, error code = " << result.error();
+    }
+  }
+
+  if (on_connected_changed_id.has_value()) {
+    auto &network = Firebolt::IFireboltAccessor::Instance().NetworkInterface();
+    auto result = network.unsubscribe(*on_connected_changed_id);
+    if (!result) {
+      SB_LOG(ERROR) << "Network.OnConnectedChanged unsubscribe failed; error code="
+                    << result.error();
     }
   }
 }

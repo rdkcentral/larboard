@@ -153,12 +153,6 @@ class TracePlatformInterface final : public PlatformInterface {
       return ret;
     }
 
-    std::optional<bool> is_connection_type_wireless() override {
-      auto ret = device_.is_connection_type_wireless();
-      TRACE_INFO() << "device.is_connection_type_wireless: " << ret;
-      return ret;
-    }
-
     std::optional<bool> is_disconnected() override {
       auto ret = device_.is_disconnected();
       TRACE_INFO() << "device.is_disconnected: " << ret;
@@ -225,15 +219,30 @@ class TracePlatformInterface final : public PlatformInterface {
     }
   };
 
+  struct TraceLocalization final : public ILocalization {
+    ILocalization& localization_;
+
+    TraceLocalization(ILocalization& localization)
+        : localization_(localization) {}
+
+    std::optional<std::string> time_zone() override {
+      auto ret = localization_.time_zone();
+      TRACE_INFO() << "localization.time_zone: " << ret;
+      return ret;
+    }
+  };
+
   std::unique_ptr<PlatformInterface> api_;
   TraceDevice device_{api_->device()};
   TraceTextToSpeech text_to_speech_{api_->text_to_speech()};
   TraceAccessibility accessibility_{api_->accessibility()};
   TraceAdvertising advertising_{api_->advertising()};
+  TraceLocalization localization_{api_->localization()};
 
  public:
   TracePlatformInterface(std::unique_ptr<PlatformInterface>&& api) : api_(std::move(api)) {}
 
+  void initialize() override { api_->initialize(); }
   void teardown() override { api_->teardown(); }
   void suspend() override { api_->suspend(); }
   void resume() override { api_->resume(); }
@@ -242,6 +251,7 @@ class TracePlatformInterface final : public PlatformInterface {
   ITextToSpeech& text_to_speech() override { return text_to_speech_; }
   IAccessibility& accessibility() override { return accessibility_; }
   IAdvertising& advertising() override { return advertising_; }
+  ILocalization& localization() override { return localization_; }
 };
 #undef TRACE_INFO
 
@@ -299,12 +309,6 @@ class CompositeInterface final : public PlatformInterface {
     std::optional<std::string> firmware_version() override {
       return parent_.forAnyDevice<std::string>([](IDevice& device) {
         return device.firmware_version();
-      });
-    }
-
-    std::optional<bool> is_connection_type_wireless() override {
-      return parent_.forAnyDevice<bool>([](IDevice& device) {
-        return device.is_connection_type_wireless();
       });
     }
 
@@ -378,6 +382,20 @@ class CompositeInterface final : public PlatformInterface {
     }
   };
 
+  struct CompositeLocalization final : public ILocalization {
+    CompositeInterface& parent_;
+
+    CompositeLocalization(CompositeInterface& parent) : parent_(parent) {}
+
+    std::optional<std::string> time_zone() override {
+      for (auto& interface : parent_.interfaces_) {
+        if (auto ret = interface->localization().time_zone(); ret.has_value())
+          return ret;
+      }
+      return {};
+    }
+  };
+
   template<typename T>
   std::optional<T> forAnyDevice(std::function<std::optional<T>(IDevice&)>&& fn) {
     for (auto &i : interfaces_) {
@@ -423,10 +441,17 @@ class CompositeInterface final : public PlatformInterface {
   CompositeTextToSpeech text_to_speech_{ *this };
   CompositeAccessibility accessibility_{ *this };
   CompositeAdvertising advertising_{ *this };
+  CompositeLocalization localization_{ *this };
 
 public:
   CompositeInterface(std::vector<std::unique_ptr<PlatformInterface>> &&interfaces)
     : interfaces_(std::move(interfaces)) {
+  }
+
+  void initialize() override {
+    forEachInterface([](auto& iface) {
+      iface.initialize();
+    });
   }
 
   void teardown() override {
@@ -461,6 +486,10 @@ public:
 
   IAdvertising& advertising() override {
     return advertising_;
+  }
+
+  ILocalization& localization() override {
+    return localization_;
   }
 };
 

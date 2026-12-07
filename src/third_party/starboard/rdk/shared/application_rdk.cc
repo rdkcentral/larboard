@@ -142,6 +142,8 @@ void Application::Initialize() {
   }
 #endif
 
+  platform::PlatformInterface::get().initialize();
+
   SbAudioSinkImpl::Initialize();
   libcobalt_api::Initialize();
   using ::starboard::KeySystemSupportabilityCache;
@@ -262,6 +264,10 @@ void Application::InjectInputEvent(SbInputData* data) {
   data->window = window_;
   Inject(new Event(kSbEventTypeInput, data,
                    &Application::DeleteDestructor<SbInputData>));
+}
+
+void Application::InjectDateTimeConfigurationChangedEvent() {
+  Inject(new Event(kSbEventDateTimeConfigurationChanged, nullptr, nullptr));
 }
 
 void Application::Inject(Event* e) {

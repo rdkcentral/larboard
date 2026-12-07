@@ -23,6 +23,7 @@
 #include <string>
 #include <chrono>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <condition_variable>
 
@@ -31,6 +32,8 @@ namespace starboard {
 namespace rdk {
 namespace shared {
 namespace platform {
+
+class FireboltLifecycle;
 
 class FireboltInterface final : public PlatformInterface {
 private:
@@ -43,19 +46,23 @@ private:
     std::optional<std::string> chipset() override;
     std::optional<std::string> device_type() override;
     std::optional<std::string> firmware_version() override;
-    std::optional<bool> is_connection_type_wireless() override;
     std::optional<bool> is_disconnected() override;
 
     void init();
     void unsubscribe();
   private:
     void set_hdr_format(HDRFormat hdr_format);
+    void set_video_resolution(Resolution resolution);
 
     std::mutex mutex_;
     std::optional<std::string> device_type_;
     std::optional<std::string> chipset_id_;
     std::optional<HDRFormat> hdr_format_;
     std::optional<uint64_t> on_hdr_format_changed_id_;
+    std::optional<float> diagonal_size_in_inches_;
+    std::optional<Resolution> video_resolution_;
+    bool did_subscribe_video_resolution_ { false };
+    std::optional<uint64_t> on_video_resolution_changed_id_;
   };
 
   struct FireboltTextToSpeech final : public ITextToSpeech {
@@ -106,9 +113,22 @@ private:
     std::chrono::steady_clock::time_point cache_expiration_tp_ {};
   };
 
+  struct FireboltLocalization final : public ILocalization {
+    std::optional<std::string> time_zone() override;
+    void unsubscribe();
+
+  private:
+    std::mutex mutex_;
+    bool did_init_ { false };
+    std::optional<std::string> time_zone_;
+    std::optional<uint64_t> on_time_zone_changed_id_;
+  };
+
 public:
   FireboltInterface();
+  ~FireboltInterface() override;
 
+  void initialize() override;
   void teardown() override;
   void suspend() override;
   void resume() override;
@@ -117,6 +137,7 @@ public:
   ITextToSpeech& text_to_speech() override;
   IAccessibility& accessibility() override;
   IAdvertising& advertising() override;
+  ILocalization& localization() override;
 
   static bool is_available();
 
@@ -130,6 +151,8 @@ private:
   FireboltTextToSpeech text_to_speech_;
   FireboltAccessibility accessibility_;
   FireboltAdvertising advertising_;
+  FireboltLocalization localization_;
+  std::unique_ptr<FireboltLifecycle> lifecycle_;
 };
 
 }  // namespace platform

@@ -40,6 +40,9 @@ struct HDRFormat {
 struct Resolution {
   Resolution() = default;
   Resolution(int32_t w, int32_t h) : width(w), height(h) {}
+  bool operator==(const Resolution& other) const {
+    return width == other.width && height == other.height;
+  }
   int32_t width{1920};
   int32_t height{1080};
 };
@@ -75,9 +78,6 @@ public:
 
   // Get the firmware version of the device.
   virtual std::optional<std::string> firmware_version() = 0;
-
-  // Check if the device has a wireless connection.
-  virtual std::optional<bool> is_connection_type_wireless() = 0;
 
   // Check if the device is currently disconnected.
   virtual std::optional<bool> is_disconnected() = 0;
@@ -128,6 +128,15 @@ public:
   virtual std::optional<Ifa> advertising_id() = 0;
 };
 
+// Interface for querying localization settings.
+class ILocalization {
+public:
+  virtual ~ILocalization() = default;
+
+  // Get timezone name.
+  virtual std::optional<std::string> time_zone() = 0;
+};
+
 class PlatformInterface {
  protected:
   PlatformInterface() = default;
@@ -135,6 +144,7 @@ class PlatformInterface {
   static PlatformInterface& get();
 
   virtual ~PlatformInterface() = default;
+  virtual void initialize() = 0;
   virtual void teardown() = 0;
   virtual void suspend() = 0;
   virtual void resume() = 0;
@@ -142,6 +152,7 @@ class PlatformInterface {
   virtual ITextToSpeech& text_to_speech() = 0;
   virtual IAccessibility& accessibility() = 0;
   virtual IAdvertising& advertising() = 0;
+  virtual ILocalization& localization() = 0;
 };
 
 inline IDevice& device() {
@@ -158,6 +169,10 @@ inline IAccessibility& accessibility() {
 
 inline IAdvertising& advertising() {
   return PlatformInterface::get().advertising();
+}
+
+inline ILocalization& localization() {
+  return PlatformInterface::get().localization();
 }
 
 }  // namespace third_party::starboard::rdk::shared::platform

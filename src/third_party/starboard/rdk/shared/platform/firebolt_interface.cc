@@ -19,16 +19,23 @@
 
 #include "starboard/event.h"
 #include "starboard/extension/accessibility.h"
+#include "starboard/common/file.h"
 #include "starboard/shared/starboard/media/mime_supportability_cache.h"
 
+#include "third_party/starboard/rdk/shared/platform/firebolt_lifecycle.h"
+#include "third_party/starboard/rdk/shared/platform/firebolt_utility.h"
 #include "third_party/starboard/rdk/shared/application_rdk.h"
 #include "third_party/starboard/rdk/shared/log_override.h"
+#include "third_party/starboard/rdk/shared/time_zone_get_name.h"
 
 #include <firebolt/firebolt.h>
+#if defined(FIREBOLT_LEGACY_RPC_V1) && FIREBOLT_LEGACY_RPC_V1
 #include <firebolt/gateway.h>
+#endif
 
 #include <chrono>
 #include <cstring>
+#include <math.h>
 
 using namespace std::chrono_literals;
 using ::starboard::MimeSupportabilityCache;
@@ -39,42 +46,100 @@ namespace rdk {
 namespace shared {
 namespace platform {
 
-namespace {
-
-std::ostream& operator<<(std::ostream& out, const Firebolt::Error& e) {
-  const auto to_string = [](const Firebolt::Error& e) {
-    switch(e) {
-#define CASE(x) case Firebolt::Error::x: return #x
-      CASE(None);
-      CASE(General);
-      CASE(Timedout);
-      CASE(NotConnected);
-      CASE(AlreadyConnected);
-      CASE(InvalidRequest);
-      CASE(MethodNotFound);
-      CASE(InvalidParams);
-      CASE(CapabilityNotAvailable);
-      CASE(CapabilityNotSupported);
-      CASE(CapabilityGet);
-      CASE(CapabilityNotPermitted);
-#undef CASE
-      default:
-        return "Unknown";
-    }
-  };
-
-  return out << to_string(e) << '(' << static_cast<int32_t>(e) << ')';
-}
-
-} // namespace
-
 // FireboltDevice
 std::optional<Resolution> FireboltInterface::FireboltDevice::video_resolution() {
-  return { };
+  static const auto convert_resolution = [](const Firebolt::VideoOutput::VideoOutputResolution& resolution) {
+    if (resolution.height >= 2160) {
+      return Resolution(3840, 2160);
+    }
+    return Resolution(1920, 1080);
+  };
+
+  std::unique_lock<std::mutex> lock { mutex_ };
+  if (video_resolution_.has_value()) {
+    return video_resolution_;
+  }
+
+  auto &video_output = Firebolt::IFireboltAccessor::Instance().VideoOutputInterface();
+
+  if (!did_subscribe_video_resolution_) {
+    did_subscribe_video_resolution_ = true;
+    lock.unlock();
+    auto subscribe_result = video_output.subscribeOnResolutionChanged(
+      [this](const Firebolt::VideoOutput::VideoOutputResolution& resolution) {
+        SB_LOG(INFO) << "videoOutput.resolutionChanged, resolution = "
+                     << resolution.width << 'x' << resolution.height;
+        set_video_resolution(convert_resolution(resolution));
+      });
+    lock.lock();
+    if (!subscribe_result) {
+      SB_LOG(ERROR) << "videoOutput.subscribeOnResolutionChanged() failed, error code = " << subscribe_result.error();
+    } else {
+      on_video_resolution_changed_id_ = *subscribe_result;
+    }
+  }
+  lock.unlock();
+
+  Resolution resolution(1920, 1080);
+
+  auto output_resolution = video_output.resolution();
+  if (!output_resolution) {
+    SB_LOG(ERROR) << "videoOutput.resolution() failed, error code = " << output_resolution.error();
+  } else {
+    resolution = convert_resolution(*output_resolution);
+  }
+
+  lock.lock();
+  if (video_resolution_.has_value()) {
+    return video_resolution_;
+  }
+  video_resolution_ = resolution;
+  lock.unlock();
+
+  SB_LOG(INFO) << "Video resolution updated: " << resolution.width << 'x' << resolution.height;
+
+  return resolution;
+}
+
+void FireboltInterface::FireboltDevice::set_video_resolution(Resolution resolution) {
+  {
+    std::unique_lock<std::mutex> lock { mutex_ };
+    if (!did_subscribe_video_resolution_ || video_resolution_ == resolution) {
+      return;
+    }
+    video_resolution_ = resolution;
+  }
+  SB_LOG(INFO) << "Video resolution updated: " << resolution.width << 'x' << resolution.height;
+  if (Application::Get()) {
+    SbEventSchedule([](void* data) {
+      MimeSupportabilityCache::GetInstance()->ClearCachedMimeSupportabilities();
+      Application::Get()->DisplayInfoChanged();
+    }, nullptr, 0);
+  }
 }
 
 std::optional<float> FireboltInterface::FireboltDevice::diagonal_size_in_inches() {
-  return { };
+  std::unique_lock<std::mutex> lock { mutex_ };
+
+  // lazy init
+  if (!diagonal_size_in_inches_.has_value()) {
+    // set default value
+    diagonal_size_in_inches_.emplace(.0f);
+
+    auto &display = Firebolt::IFireboltAccessor::Instance().DisplayInterface();
+    lock.unlock();
+    auto size = display.size();
+    lock.lock();
+
+    if (!size) {
+      SB_LOG(ERROR) << "display.size() failed, error code = " << size.error();
+      diagonal_size_in_inches_ = 0.f;
+    } else {
+      diagonal_size_in_inches_ = sqrtf(powf(static_cast<float>(size->width), 2.f) + powf(static_cast<float>(size->height), 2.f)) / 2.54f;
+    }
+  }
+
+  return diagonal_size_in_inches_;
 }
 
 std::optional<HDRFormat> FireboltInterface::FireboltDevice::hdr() {
@@ -152,10 +217,6 @@ std::optional<std::string> FireboltInterface::FireboltDevice::firmware_version()
   return {};
 }
 
-std::optional<bool> FireboltInterface::FireboltDevice::is_connection_type_wireless() {
-  return {};
-}
-
 std::optional<bool> FireboltInterface::FireboltDevice::is_disconnected() {
   return {};
 }
@@ -193,10 +254,22 @@ void FireboltInterface::FireboltDevice::init() {
 
 void FireboltInterface::FireboltDevice::unsubscribe() {
   std::optional<uint64_t> on_hdr_format_changed_id;
+  std::optional<uint64_t> on_video_resolution_changed_id;
   {
     std::unique_lock<std::mutex> lock { mutex_ };
     on_hdr_format_changed_id = std::exchange(on_hdr_format_changed_id_, std::nullopt);
     hdr_format_.reset();
+    diagonal_size_in_inches_.reset();
+    on_video_resolution_changed_id = std::exchange(on_video_resolution_changed_id_, std::nullopt);
+    did_subscribe_video_resolution_ = false;
+    video_resolution_.reset();
+  }
+  if (on_video_resolution_changed_id.has_value()) {
+    auto &video_output = Firebolt::IFireboltAccessor::Instance().VideoOutputInterface();
+    auto result = video_output.unsubscribe(*on_video_resolution_changed_id);
+    if (!result) {
+      SB_LOG(ERROR) << "Failed to unsubscribe from OnResolutionChanged, error code = " << result.error();
+    }
   }
   auto &device = Firebolt::IFireboltAccessor::Instance().DeviceInterface();
   if (on_hdr_format_changed_id.has_value()) {
@@ -485,22 +558,82 @@ void FireboltInterface::FireboltAccessibility::lazy_init(std::unique_lock<std::m
   is_cc_enabled_ = cc_enabled;
 }
 
-FireboltInterface::FireboltInterface() {
-// This is a workaround to resolve App focus issue. This will be modified with
-// proper firebolt lifecycle implementation
-#if defined(ENABLE_FIREBOLT_LIFECYCLE) && ENABLE_FIREBOLT_LIFECYCLE
-  using namespace Firebolt;
-  lazy_init();
+// FireboltLocalization
+std::optional<std::string> FireboltInterface::FireboltLocalization::time_zone() {
+  std::unique_lock<std::mutex> lock { mutex_ };
+  if (did_init_)
+    return time_zone_;
 
-  auto &lifecycle = IFireboltAccessor::Instance().LifecycleInterface();
+  did_init_ = true;
 
-  Result<SubscriptionId> result = lifecycle.subscribeOnStateChanged([](const std::vector<Lifecycle::StateChange>&) { });
+  ::starboard::ScopedFile file("/etc/timezone", O_RDONLY);
+  if (file.IsValid()) {
+    char buffer[PATH_MAX];
+    errno = 0;
+    const int bytes_read = file.ReadAll(buffer, sizeof(buffer));
+    if (bytes_read < 0 || errno != 0) {
+      SB_LOG(ERROR) << "Failed to read /etc/timezone";
+    } else {
+      std::string name(buffer, bytes_read);
+      const auto newline = name.find('\n');
+      if (newline != std::string::npos)
+        name.resize(newline);
+      if (!name.empty() && name.back() == '\r')
+        name.pop_back();
+      if (bytes_read == PATH_MAX && newline == std::string::npos) {
+        SB_LOG(ERROR) << "Timezone line in /etc/timezone fills PATH_MAX buffer";
+      } else if (!name.empty()) {
+        time_zone_ = std::move(name);
+      }
+    }
+  } else {
+    SB_LOG(INFO) << "Cannot open /etc/timezone";
+  }
+
+  auto& localization = Firebolt::IFireboltAccessor::Instance().LocalizationInterface();
+  lock.unlock();
+  auto result = localization.subscribeOnTimeZoneChanged(
+      [this](const std::string& name) {
+        {
+          std::unique_lock<std::mutex> lock { mutex_ };
+          if (time_zone_ == name)
+            return;
+          time_zone_ = name;
+        }
+        SbRdkSetTimeZoneChanged();
+        if (auto* application = Application::Get())
+          application->InjectDateTimeConfigurationChangedEvent();
+      });
+  lock.lock();
 
   if (!result) {
-     SB_LOG(ERROR) << "lifecycle.subscribeOnStateChanged failed, error code = " << result.error();
+    SB_LOG(ERROR) << "localization.subscribeOnTimeZoneChanged() failed, error code = "
+                  << result.error();
+  } else {
+    on_time_zone_changed_id_ = *result;
   }
-#endif
+  return time_zone_;
 }
+
+void FireboltInterface::FireboltLocalization::unsubscribe() {
+  std::optional<uint64_t> id;
+  {
+    std::unique_lock<std::mutex> lock { mutex_ };
+    did_init_ = false;
+    id = std::exchange(on_time_zone_changed_id_, std::nullopt);
+  }
+  if (id.has_value()) {
+    auto result = Firebolt::IFireboltAccessor::Instance()
+                      .LocalizationInterface().unsubscribe(*id);
+    if (!result) {
+      SB_LOG(ERROR) << "Failed to unsubscribe from OnTimeZoneChanged, error code = "
+                    << result.error();
+    }
+  }
+}
+
+FireboltInterface::FireboltInterface() = default;
+FireboltInterface::~FireboltInterface() = default;
 
 // static
 bool FireboltInterface::is_available() {
@@ -521,20 +654,20 @@ void FireboltInterface::lazy_init() {
     return;
   }
 
+#if defined(FIREBOLT_LEGACY_RPC_V1) && FIREBOLT_LEGACY_RPC_V1
   const bool kEnableLegacyRPCv1 = ([]()->bool {
     if (const char* env = getenv("FIREBOLT_LEGACY_RPC_V1"); !!env) {
       return (0 == strncasecmp(env, "1", 1)) || (0 == strncasecmp(env, "true", 4));
     }
-#if defined(FIREBOLT_LEGACY_RPC_V1) && FIREBOLT_LEGACY_RPC_V1
     return true;
-#else
-    return false;
-#endif
   })();
+#endif
 
   Firebolt::Config cfg { };
   cfg.wsUrl = kFireboltEndpoint;
+#if defined(FIREBOLT_LEGACY_RPC_V1) && FIREBOLT_LEGACY_RPC_V1
   cfg.legacyRPCv1 = kEnableLegacyRPCv1;
+#endif
 #if !defined(COBALT_BUILD_TYPE_GOLD)
   cfg.log.level = Firebolt::LogLevel::Debug;
 #endif
@@ -546,10 +679,12 @@ void FireboltInterface::lazy_init() {
       if (!connected) {
         SB_LOG(INFO) << "Firebolt client disconnected, code = " << error;
       }
-      {
-        std::unique_lock<std::mutex> lock{mutex_};
+      std::unique_lock<std::mutex> lock{mutex_};
+      if (connected)
         connected_ = connected;
-      }
+      else
+        connected_.reset();  // reset the state to retry next time
+      lock.unlock();
       cv_.notify_all();
     });
 
@@ -569,11 +704,12 @@ void FireboltInterface::lazy_init() {
       break;
   }
 
-  if (*connected_) {
+  if (connected_.value_or(false)) {
     SB_LOG(INFO) << "Firebolt client connected.";
     const auto connected_tp = std::chrono::steady_clock::now();
     device_.init();
     text_to_speech_.init();
+    #if defined(FIREBOLT_LEGACY_RPC_V1) && FIREBOLT_LEGACY_RPC_V1
     if (cfg.legacyRPCv1) {
       // Let gateway know we're ready to receive notifications
       auto& gateway = Firebolt::Transport::GetGatewayInstance();
@@ -582,6 +718,7 @@ void FireboltInterface::lazy_init() {
         SB_LOG(ERROR) << "lifecycle.ready() failed, error code = " << result.error();
       }
     }
+    #endif
     const auto init_completed_tp = std::chrono::steady_clock::now();
     SB_LOG(INFO) << "Firebolt init completed."
                  << " Connect took: " << std::chrono::duration_cast<std::chrono::milliseconds>(connected_tp - start_tp).count() << " ms,"
@@ -610,7 +747,28 @@ IAdvertising& FireboltInterface::advertising() {
   return advertising_;
 }
 
+void FireboltInterface::initialize() {
+  lazy_init();
+
+#if defined(ENABLE_FIREBOLT_LIFECYCLE) && ENABLE_FIREBOLT_LIFECYCLE
+  SB_CHECK(connected_.value_or(false));
+  SB_LOG(INFO) << "Initializing Firebolt Lifecycle";
+  const auto start_tp = std::chrono::steady_clock::now();
+  lifecycle_ = std::make_unique<FireboltLifecycle>();
+  lifecycle_->initialize();
+  const auto end_tp = std::chrono::steady_clock::now();
+  SB_LOG(INFO) << "Firebolt Lifecycle initialization took:"
+               << std::chrono::duration_cast<std::chrono::milliseconds>(end_tp - start_tp).count() << " ms.";
+#endif
+}
+
 void FireboltInterface::teardown() {
+#if defined(ENABLE_FIREBOLT_LIFECYCLE) && ENABLE_FIREBOLT_LIFECYCLE
+  if (lifecycle_) {
+    lifecycle_->teardown();
+    lifecycle_.reset();
+  }
+#endif
   Firebolt::IFireboltAccessor::Instance().Disconnect();
 }
 
@@ -620,11 +778,17 @@ void FireboltInterface::suspend() {
     accessibility_.unsubscribe();
     text_to_speech_.unsubscribe();
     device_.unsubscribe();
+    localization_.unsubscribe();
   }
 }
 
 void FireboltInterface::resume() {
   // no-op
+}
+
+ILocalization& FireboltInterface::localization() {
+  lazy_init();
+  return localization_;
 }
 
 }  // namespace platform

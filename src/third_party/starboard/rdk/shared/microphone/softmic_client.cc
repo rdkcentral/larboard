@@ -56,6 +56,48 @@ const size_t kMaxWebSocketPayloadBytes = 1024 * 1024;
 const char kDefaultWebSocketUrl[] = "ws://127.0.0.1:9881/mic";
 const char kWebSocketGuid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+enum SoftMicLogLevel {
+  kSoftMicLogDebug,
+  kSoftMicLogInfo,
+  kSoftMicLogWarning,
+  kSoftMicLogError,
+};
+
+int SoftMicLogThreshold() {
+  static const int threshold = []() {
+    const char* configured_level = std::getenv("SB_SOFTMIC_LOG_LEVEL");
+    if (configured_level == nullptr || configured_level[0] == '\0') {
+      return kSoftMicLogWarning;
+    }
+
+    std::string level(configured_level);
+    std::transform(level.begin(), level.end(), level.begin(), [](unsigned char character) {
+      return static_cast<char>(std::toupper(character));
+    });
+    if (level == "DEBUG") {
+      return kSoftMicLogDebug;
+    }
+    if (level == "INFO") {
+      return kSoftMicLogInfo;
+    }
+    if (level == "WARNING" || level == "WARN") {
+      return kSoftMicLogWarning;
+    }
+    if (level == "ERROR") {
+      return kSoftMicLogError;
+    }
+
+    SB_LOG(WARNING) << "Invalid SB_SOFTMIC_LOG_LEVEL='" << configured_level
+                    << "'; using WARNING";
+    return kSoftMicLogWarning;
+  }();
+  return threshold;
+}
+
+bool SoftMicLogEnabled(SoftMicLogLevel level) {
+  return static_cast<int>(level) >= SoftMicLogThreshold();
+}
+
 struct ParsedUrl {
   std::string host;
   std::string port;
@@ -475,6 +517,9 @@ class SoftMicClient {
     } else if (opcode == 0x1) {
       std::lock_guard<std::mutex> lock(mutex_);
       audio_.clear();
+      if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+        SB_LOG(INFO) << "Received SoftMic SYNC; cleared buffered audio";
+      }
     } else if (opcode != 0x1 && opcode != 0xA) {
       return false;
     }
@@ -484,7 +529,9 @@ class SoftMicClient {
   void Run() {
     ParsedUrl parsed;
     if (!ParseUrl(url_, &parsed)) {
-      SB_LOG(ERROR) << "Invalid SB_SOFTMIC_URL; expected ws://host:port/path";
+      if (SoftMicLogEnabled(kSoftMicLogError)) {
+        SB_LOG(ERROR) << "Invalid SB_SOFTMIC_URL; expected ws://host:port/path";
+      }
       return;
     }
     uint32_t retry_ms = 100;
@@ -500,11 +547,22 @@ class SoftMicClient {
           socket_fd_ = fd;
         }
         if (Handshake(fd, parsed)) {
+          if (SoftMicLogEnabled(kSoftMicLogInfo)) {
+            SB_LOG(INFO) << "Connected to softmic-daemon at " << url_;
+          }
           static const uint8_t sync_request[] = "{\"type\":\"SYNC_REQ\",\"version\":1}";
-          SendClientFrame(fd, 0x1, sync_request, sizeof(sync_request) - 1);
+          if (!SendClientFrame(fd, 0x1, sync_request, sizeof(sync_request) - 1) &&
+              SoftMicLogEnabled(kSoftMicLogWarning)) {
+            SB_LOG(WARNING) << "Failed to send SoftMic SYNC_REQ";
+          }
           retry_ms = 100;
           while (running_.load() && ReceiveFrame(fd)) {
           }
+          if (running_.load() && SoftMicLogEnabled(kSoftMicLogInfo)) {
+            SB_LOG(INFO) << "Disconnected from softmic-daemon";
+          }
+        } else if (SoftMicLogEnabled(kSoftMicLogWarning)) {
+          SB_LOG(WARNING) << "SoftMic WebSocket handshake failed at " << url_;
         }
         {
           std::lock_guard<std::mutex> lock(socket_mutex_);
@@ -514,6 +572,8 @@ class SoftMicClient {
             close(fd);
           }
         }
+      } else if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+        SB_LOG(INFO) << "SoftMic connect failed; retrying in " << retry_ms << " ms";
       }
       for (uint32_t elapsed = 0; running_.load() && elapsed < retry_ms; elapsed += 20) {
         usleep(20000);
@@ -549,7 +609,9 @@ class SbMicrophoneImpl : public SbMicrophonePrivate {
 
   int Read(void* out_audio_data, int audio_data_size) override {
     if (audio_data_size < kMinReadSizeBytes) {
-      SB_LOG(WARNING) << "SoftMic read size below minimum: " << audio_data_size;
+      if (SoftMicLogEnabled(kSoftMicLogWarning)) {
+        SB_LOG(WARNING) << "SoftMic read size below minimum: " << audio_data_size;
+      }
       return 0;
     }
     return client_.Read(out_audio_data, std::min(audio_data_size, buffer_size_bytes_));

@@ -218,7 +218,77 @@ std::optional<std::string> FireboltInterface::FireboltDevice::firmware_version()
 }
 
 std::optional<bool> FireboltInterface::FireboltDevice::is_disconnected() {
-  return {};
+  std::unique_lock<std::mutex> lock { mutex_ };
+  std::optional<bool> to_publish;
+
+  if (!is_disconnected_.has_value() && !on_connected_changed_id_.has_value()) {
+    auto &network = Firebolt::IFireboltAccessor::Instance().NetworkInterface();
+
+    is_disconnected_ = false;
+
+    lock.unlock();
+    auto subscribe_result = network.subscribeOnConnectedChanged([this](bool connected) {
+      set_is_disconnected(!connected);
+    });
+    lock.lock();
+    if (!subscribe_result) {
+      SB_LOG(ERROR) << "Network.OnConnectedChanged subscription failed; error code="
+                    << subscribe_result.error();
+    } else {
+      on_connected_changed_id_ = *subscribe_result;
+    }
+
+    lock.unlock();
+    auto connected = network.connected();
+    lock.lock();
+    if (!connected) {
+      SB_LOG(ERROR) << "Initial network.connected() read failed; error code="
+                    << connected.error();
+    } else {
+      is_disconnected_ = !*connected;
+      // Assume "connected" when nothing was published yet, like the RDKServices
+      // monitor did, so a disconnect already present at launch is reported.
+      if (last_published_is_disconnected_.value_or(false) != *is_disconnected_) {
+        last_published_is_disconnected_ = *is_disconnected_;
+        to_publish = *is_disconnected_;
+      }
+    }
+  }
+
+  const auto result = is_disconnected_;
+  lock.unlock();
+  if (to_publish.has_value()) {
+    publish_is_disconnected(*to_publish);
+  }
+  return result;
+}
+
+void FireboltInterface::FireboltDevice::resubscribe() {
+  // Re-creates the subscription and publishes a change that happened while suspended.
+  static_cast<void>(is_disconnected());
+}
+
+void FireboltInterface::FireboltDevice::set_is_disconnected(bool is_disconnected) {
+  {
+    std::unique_lock<std::mutex> lock { mutex_ };
+    if (!on_connected_changed_id_.has_value()) {
+      return;
+    }
+    is_disconnected_ = is_disconnected;
+    if (last_published_is_disconnected_.value_or(false) == is_disconnected) {
+      return;
+    }
+    last_published_is_disconnected_ = is_disconnected;
+  }
+  publish_is_disconnected(is_disconnected);
+}
+
+void FireboltInterface::FireboltDevice::publish_is_disconnected(bool is_disconnected) {
+  if (is_disconnected) {
+    Application::Get()->InjectOsNetworkDisconnectedEvent();
+  } else {
+    Application::Get()->InjectOsNetworkConnectedEvent();
+  }
 }
 
 void FireboltInterface::FireboltDevice::init() {
@@ -255,6 +325,7 @@ void FireboltInterface::FireboltDevice::init() {
 void FireboltInterface::FireboltDevice::unsubscribe() {
   std::optional<uint64_t> on_hdr_format_changed_id;
   std::optional<uint64_t> on_video_resolution_changed_id;
+  std::optional<uint64_t> on_connected_changed_id;
   {
     std::unique_lock<std::mutex> lock { mutex_ };
     on_hdr_format_changed_id = std::exchange(on_hdr_format_changed_id_, std::nullopt);
@@ -263,6 +334,8 @@ void FireboltInterface::FireboltDevice::unsubscribe() {
     on_video_resolution_changed_id = std::exchange(on_video_resolution_changed_id_, std::nullopt);
     did_subscribe_video_resolution_ = false;
     video_resolution_.reset();
+    on_connected_changed_id = std::exchange(on_connected_changed_id_, std::nullopt);
+    is_disconnected_.reset();
   }
   if (on_video_resolution_changed_id.has_value()) {
     auto &video_output = Firebolt::IFireboltAccessor::Instance().VideoOutputInterface();
@@ -276,6 +349,15 @@ void FireboltInterface::FireboltDevice::unsubscribe() {
     auto result = device.unsubscribe(*on_hdr_format_changed_id);
     if (!result) {
       SB_LOG(ERROR) << "Failed to unsubscribe from OnHdrChanged, error code = " << result.error();
+    }
+  }
+
+  if (on_connected_changed_id.has_value()) {
+    auto &network = Firebolt::IFireboltAccessor::Instance().NetworkInterface();
+    auto result = network.unsubscribe(*on_connected_changed_id);
+    if (!result) {
+      SB_LOG(ERROR) << "Network.OnConnectedChanged unsubscribe failed; error code="
+                    << result.error();
     }
   }
 }
@@ -783,7 +865,12 @@ void FireboltInterface::suspend() {
 }
 
 void FireboltInterface::resume() {
-  // no-op
+  std::unique_lock<std::mutex> lock { mutex_ };
+  if (connected_.value_or(false)) {
+    // Release the lock: resubscribe() issues Firebolt calls.
+    lock.unlock();
+    device_.resubscribe();
+  }
 }
 
 ILocalization& FireboltInterface::localization() {

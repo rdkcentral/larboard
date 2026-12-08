@@ -50,9 +50,12 @@ private:
 
     void init();
     void unsubscribe();
+    void resubscribe();
   private:
     void set_hdr_format(HDRFormat hdr_format);
     void set_video_resolution(Resolution resolution);
+    void set_is_disconnected(bool is_disconnected);
+    void publish_is_disconnected(bool is_disconnected);
 
     std::mutex mutex_;
     std::optional<std::string> device_type_;
@@ -63,6 +66,10 @@ private:
     std::optional<Resolution> video_resolution_;
     bool did_subscribe_video_resolution_ { false };
     std::optional<uint64_t> on_video_resolution_changed_id_;
+    std::optional<bool> is_disconnected_;
+    // Last state published to the app; kept across suspend to detect changes missed meanwhile.
+    std::optional<bool> last_published_is_disconnected_;
+    std::optional<uint64_t> on_connected_changed_id_;
   };
 
   struct FireboltTextToSpeech final : public ITextToSpeech {

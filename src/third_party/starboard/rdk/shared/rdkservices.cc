@@ -56,7 +56,7 @@
 
 MODULE_NAME_DECLARATION(BUILD_REFERENCE);
 
-using namespace  WPEFramework;
+using namespace  Thunder;
 
 namespace third_party {
 namespace starboard {

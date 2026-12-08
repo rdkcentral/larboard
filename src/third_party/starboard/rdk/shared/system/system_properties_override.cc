@@ -24,7 +24,7 @@
 
 #include "third_party/starboard/rdk/shared/log_override.h"
 
-using namespace  WPEFramework;
+using namespace  Thunder;
 
 namespace third_party::starboard::rdk::shared::system {
 

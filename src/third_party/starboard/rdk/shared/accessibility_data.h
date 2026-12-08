@@ -21,7 +21,7 @@
 #include <core/Enumerate.h>
 #include "starboard/extension/accessibility.h"
 
-namespace WPEFramework {
+namespace Thunder {
 
 namespace JsonData {
 
@@ -91,4 +91,4 @@ ENUM_CONVERSION_HANDLER(SbAccessibilityCaptionFontFamily);
 ENUM_CONVERSION_HANDLER(SbAccessibilityCaptionFontSizePercentage);
 ENUM_CONVERSION_HANDLER(SbAccessibilityCaptionOpacityPercentage);
 
-}  // namespace WPEFramework
+}  // namespace Thunder

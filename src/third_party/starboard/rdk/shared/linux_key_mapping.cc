@@ -27,9 +27,9 @@
 
 #include "third_party/starboard/rdk/shared/log_override.h"
 
-using namespace WPEFramework;
+using namespace Thunder;
 
-namespace WPEFramework {
+namespace Thunder {
 
 ENUM_CONVERSION_HANDLER(SbKeyModifiers);
 ENUM_CONVERSION_BEGIN(SbKeyModifiers)

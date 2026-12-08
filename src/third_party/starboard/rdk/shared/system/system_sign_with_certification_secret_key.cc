@@ -68,9 +68,9 @@ bool SbSystemSignWithCertificationSecretKey(const uint8_t* message,
 #if defined(HAS_WPECRYPTOGRAPHY)
 
 #if (THUNDER_VERSION_MAJOR > 4 || (THUNDER_VERSION_MAJOR == 4 && THUNDER_VERSION_MINOR >= 4))
-  using namespace WPEFramework::Exchange;
+  using namespace Thunder::Exchange;
 #else
-  using namespace WPEFramework::Cryptography;
+  using namespace Thunder::Cryptography;
   using CryptographyVault = cryptographyvault;
 #endif
 
@@ -143,7 +143,7 @@ bool SbSystemSignWithCertificationSecretKey(const uint8_t* message,
   }
 
   uint32_t rc, key_id = 0;
-  if ( (rc = persistent->Load(key_name, key_id)) != WPEFramework::Core::ERROR_NONE ) {
+  if ( (rc = persistent->Load(key_name, key_id)) != Thunder::Core::ERROR_NONE ) {
     SB_LOG(ERROR) << "Failed to load key: '" << key_name << "' rc: " << rc;
     persistent->Flush();
     return false;
@@ -168,7 +168,7 @@ bool SbSystemSignWithCertificationSecretKey(const uint8_t* message,
 
   hash.reset();
 
-  if ( (rc = persistent->Flush()) != WPEFramework::Core::ERROR_NONE ) {
+  if ( (rc = persistent->Flush()) != Thunder::Core::ERROR_NONE ) {
     SB_LOG(ERROR) << "Failed to flush persistent vault, rc: " << rc;
   }
 #endif

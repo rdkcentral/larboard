@@ -17,7 +17,7 @@
 
 #include "third_party/starboard/rdk/shared/accessibility_data.h"
 
-namespace WPEFramework {
+namespace Thunder {
 
 ENUM_CONVERSION_BEGIN(SbAccessibilityCaptionCharacterEdgeStyle)
   { kSbAccessibilityCaptionCharacterEdgeStyleNone, _TXT("None") },

@@ -46,6 +46,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <optional>
+#include <optional>
 
 #include "starboard/common/once.h"
 #include "starboard/common/media.h"

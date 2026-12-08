@@ -109,7 +109,11 @@ pkg_config("wpeframework_websocket") {
 
 if (rdk_enable_wpecryptography) {
   pkg_config("wpecryptography") {
-    packages = [ "${rdk_thunder_namespace}Cryptography" ]
+    if (rdk_thunder_namespace == "Thunder") {
+      packages = [ "ClientCryptography" ]
+    } else {
+      packages = [ "${rdk_thunder_namespace}Cryptography" ]
+    }
     defines = [ "HAS_WPECRYPTOGRAPHY=1" ]
   }
 }

@@ -67,7 +67,7 @@ bool SbSystemSignWithCertificationSecretKey(const uint8_t* message,
 
 #if defined(HAS_WPECRYPTOGRAPHY)
 
-#if (THUNDER_VERSION_MAJOR > 4 || (THUNDER_VERSION_MAJOR == 4 && THUNDER_VERSION_MINOR >= 4))
+#if (THUNDER_VERSION >= 5) || THUNDER_VERSION_MAJOR > 4 || (THUNDER_VERSION_MAJOR == 4 && THUNDER_VERSION_MINOR >= 4)
   using namespace Thunder::Exchange;
 #else
   using namespace Thunder::Cryptography;

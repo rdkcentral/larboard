@@ -39,7 +39,37 @@ declare_args() {
   rdk_enable_rdkservices_api = true
   rdk_enable_wpecryptography = true
   rdk_enable_firebolt_legacy_rpc_v1 = false
+
+  # "Thunder" (5.x) or "WPEFramework" (4.x); empty auto-detects from the sysroot.
+  rdk_thunder_namespace = ""
 }
+
+if (rdk_thunder_namespace == "") {
+  foreach(_candidate,
+          [
+            "Thunder",
+            "WPEFramework",
+          ]) {
+    if (rdk_thunder_namespace == "") {
+      _found = exec_script(pkg_config_script,
+                           common_pkg_config_args + pkg_config_args +
+                               [
+                                 "--atleast-version=0",
+                                 "${_candidate}Core",
+                               ],
+                           "value")
+      if (_found) {
+        rdk_thunder_namespace = _candidate
+      }
+    }
+  }
+  assert(rdk_thunder_namespace != "",
+         "Neither ThunderCore nor WPEFrameworkCore found by pkg-config")
+}
+
+assert(rdk_thunder_namespace == "Thunder" ||
+           rdk_thunder_namespace == "WPEFramework",
+       "rdk_thunder_namespace must be \"Thunder\" or \"WPEFramework\"")
 
 pkg_config("glib") {
   packages = [
@@ -62,20 +92,24 @@ pkg_config("gstreamer") {
 
 pkg_config("wpeframework") {
   packages = [
-    "WPEFrameworkCore",
+    "${rdk_thunder_namespace}Core",
   ]
+  if (rdk_thunder_namespace != "Thunder") {
+    # Sources use the Thunder namespace; WPEFramework 4.x has no Thunder alias.
+    defines = [ "Thunder=${rdk_thunder_namespace}" ]
+  }
 }
 
 pkg_config("wpeframework_websocket") {
   packages = [
-    "WPEFrameworkDefinitions",
-    "WPEFrameworkWebSocket",
+    "${rdk_thunder_namespace}Definitions",
+    "${rdk_thunder_namespace}WebSocket",
   ]
 }
 
 if (rdk_enable_wpecryptography) {
   pkg_config("wpecryptography") {
-    packages = [ "WPEFrameworkCryptography" ]
+    packages = [ "${rdk_thunder_namespace}Cryptography" ]
     defines = [ "HAS_WPECRYPTOGRAPHY=1" ]
   }
 }

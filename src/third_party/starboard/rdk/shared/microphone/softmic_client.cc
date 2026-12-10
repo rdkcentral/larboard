@@ -51,7 +51,7 @@ namespace {
 constexpr uintptr_t kMicrophoneIdValue = 1;
 const SbMicrophoneId kMicrophoneId = reinterpret_cast<SbMicrophoneId>(kMicrophoneIdValue);
 const int kSampleRateInHz = 16000;
-const int kMinReadSizeBytes = 320;
+const int kMinReadSizeBytes = sizeof(int16_t);
 const char kMicrophoneLabel[] = "RDK Microphone";
 const size_t kMaxBufferedAudioBytes = 512 * 1024;
 const size_t kMaxWebSocketPayloadBytes = 1024 * 1024;
@@ -170,8 +170,7 @@ int SoftMicLogThreshold() {
       return kSoftMicLogError;
     }
 
-    SB_LOG(WARNING) << "Invalid SB_SOFTMIC_LOG_LEVEL='" << configured_level
-                    << "'; using WARNING";
+    SB_LOG(WARNING) << "Invalid SB_SOFTMIC_LOG_LEVEL='" << configured_level << "'; using WARNING";
     return kSoftMicLogWarning;
   }();
   return threshold;
@@ -711,13 +710,21 @@ class SoftMicClient {
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* addresses = nullptr;
-    if (getaddrinfo(url.host.c_str(), url.port.c_str(), &hints, &addresses) != 0) {
+    const int resolve_result = getaddrinfo(url.host.c_str(), url.port.c_str(), &hints, &addresses);
+    if (resolve_result != 0) {
+      if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+        SB_LOG(INFO) << "SoftMic address lookup failed for " << url_ << ": " << gai_strerror(resolve_result);
+      }
       return -1;
     }
     int connected_fd = -1;
     for (addrinfo* address = addresses; address != nullptr; address = address->ai_next) {
       const int fd = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
       if (fd < 0) {
+        const int socket_error = errno;
+        if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+          SB_LOG(INFO) << "SoftMic socket creation failed for " << url_ << ": " << std::strerror(socket_error);
+        }
         continue;
       }
       if (connect(fd, address->ai_addr, address->ai_addrlen) == 0) {
@@ -725,6 +732,10 @@ class SoftMicClient {
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay));
         connected_fd = fd;
         break;
+      }
+      const int connect_error = errno;
+      if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+        SB_LOG(INFO) << "SoftMic TCP connection failed for " << url_ << ": " << std::strerror(connect_error);
       }
       close(fd);
     }

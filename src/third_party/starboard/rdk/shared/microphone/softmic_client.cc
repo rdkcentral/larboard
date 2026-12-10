@@ -1030,3 +1030,49 @@ void SbMicrophonePrivate::DestroyMicrophone(SbMicrophone microphone) {
     s_microphone = kSbMicrophoneInvalid;
   }
 }
+
+extern "C" {
+
+SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
+                                int sample_rate_in_hz,
+                                int buffer_size_bytes) {
+  return SbMicrophonePrivate::CreateMicrophone(id, sample_rate_in_hz, buffer_size_bytes);
+}
+
+void SbMicrophoneDestroy(SbMicrophone microphone) {
+  SbMicrophonePrivate::DestroyMicrophone(microphone);
+}
+
+void SbMicrophoneClose(SbMicrophone microphone) {
+  if (!SbMicrophoneIsValid(microphone)) {
+    return;
+  }
+  microphone->Close();
+}
+
+void SbMicrophoneOpen(SbMicrophone microphone) {
+  if (!SbMicrophoneIsValid(microphone)) {
+    return;
+  }
+  microphone->Open();
+}
+
+int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
+  if (!SbMicrophoneIsValid(microphone)) {
+    return 0;
+  }
+  return microphone->Read(out_data, data_size);
+}
+
+bool SbMicrophoneIsSampleRateSupported(SbMicrophoneId id, int sample_rate_in_hz) {
+  return IsMicrophoneSampleRateSupported(id, sample_rate_in_hz);
+}
+
+int SbMicrophoneGetAvailable(SbMicrophoneId id) {
+  if (!SbMicrophoneIdIsValid(id) || id != kMicrophoneId) {
+    return 0;
+  }
+  return 1;  // Single microphone available
+}
+
+}  // extern "C"

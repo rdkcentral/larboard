@@ -1033,28 +1033,20 @@ void SbMicrophonePrivate::DestroyMicrophone(SbMicrophone microphone) {
 
 extern "C" {
 
-SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
-                                int sample_rate_in_hz,
-                                int buffer_size_bytes) {
-  return SbMicrophonePrivate::CreateMicrophone(id, sample_rate_in_hz, buffer_size_bytes);
-}
-
-void SbMicrophoneDestroy(SbMicrophone microphone) {
-  SbMicrophonePrivate::DestroyMicrophone(microphone);
-}
-
-void SbMicrophoneClose(SbMicrophone microphone) {
+bool SbMicrophoneClose(SbMicrophone microphone) {
   if (!SbMicrophoneIsValid(microphone)) {
-    return;
+    return false;
   }
   microphone->Close();
+  return true;
 }
 
-void SbMicrophoneOpen(SbMicrophone microphone) {
+bool SbMicrophoneOpen(SbMicrophone microphone) {
   if (!SbMicrophoneIsValid(microphone)) {
-    return;
+    return false;
   }
   microphone->Open();
+  return true;
 }
 
 int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
@@ -1065,14 +1057,19 @@ int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
 }
 
 bool SbMicrophoneIsSampleRateSupported(SbMicrophoneId id, int sample_rate_in_hz) {
-  return IsMicrophoneSampleRateSupported(id, sample_rate_in_hz);
+  return SbMicrophonePrivate::IsMicrophoneSampleRateSupported(id, sample_rate_in_hz);
 }
 
-int SbMicrophoneGetAvailable(SbMicrophoneId id) {
-  if (!SbMicrophoneIdIsValid(id) || id != kMicrophoneId) {
+int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_size) {
+  if (info_array_size <= 0) {
+    return 1;  // Single microphone available
+  }
+  if (out_info_array == nullptr) {
     return 0;
   }
-  return 1;  // Single microphone available
+  out_info_array[0].id = kMicrophoneId;
+  out_info_array[0].label = kMicrophoneLabel;
+  return 1;
 }
 
 }  // extern "C"

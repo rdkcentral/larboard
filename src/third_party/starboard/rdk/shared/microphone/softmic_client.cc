@@ -1068,7 +1068,8 @@ int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_si
     return 0;
   }
   out_info_array[0].id = kMicrophoneId;
-  out_info_array[0].label = kMicrophoneLabel;
+  strncpy(out_info_array[0].label, kMicrophoneLabel, sizeof(out_info_array[0].label) - 1);
+  out_info_array[0].label[sizeof(out_info_array[0].label) - 1] = '\0';
   return 1;
 }
 

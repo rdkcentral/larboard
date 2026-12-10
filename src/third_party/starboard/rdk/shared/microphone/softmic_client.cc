@@ -308,6 +308,30 @@ std::string HeaderValue(const std::string& response, const std::string& name) {
   return std::string();
 }
 
+bool IsSyncMessage(const std::vector<uint8_t>& payload) {
+  const std::string text(payload.begin(), payload.end());
+  const size_t type_position = text.find("\"type\"");
+  if (type_position == std::string::npos) {
+    return false;
+  }
+
+  size_t position = type_position + 6;
+  while (position < text.size() &&
+         (text[position] == ' ' || text[position] == '\t' ||
+          text[position] == '\r' || text[position] == '\n')) {
+    ++position;
+  }
+  if (position >= text.size() || text[position++] != ':') {
+    return false;
+  }
+  while (position < text.size() &&
+         (text[position] == ' ' || text[position] == '\t' ||
+          text[position] == '\r' || text[position] == '\n')) {
+    ++position;
+  }
+  return text.compare(position, 6, "\"SYNC\"") == 0;
+}
+
 std::string MakeWebSocketKey() {
   std::array<uint8_t, 16> nonce{};
   std::random_device random;
@@ -515,12 +539,16 @@ class SoftMicClient {
     } else if (opcode == 0x9) {
       return SendClientFrame(fd, 0xA, payload.data(), payload.size());
     } else if (opcode == 0x1) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      audio_.clear();
-      if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-        SB_LOG(INFO) << "Received SoftMic SYNC; cleared buffered audio";
+      if (IsSyncMessage(payload)) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        audio_.clear();
+        if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+          SB_LOG(INFO) << "Received SoftMic SYNC; cleared buffered audio";
+        }
+      } else if (SoftMicLogEnabled(kSoftMicLogDebug)) {
+        SB_LOG(INFO) << "Ignoring unrecognized SoftMic text frame";
       }
-    } else if (opcode != 0x1 && opcode != 0xA) {
+    } else if (opcode != 0xA) {
       return false;
     }
     return true;

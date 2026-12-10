@@ -1033,6 +1033,16 @@ void SbMicrophonePrivate::DestroyMicrophone(SbMicrophone microphone) {
 
 extern "C" {
 
+SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
+                                int sample_rate_in_hz,
+                                int buffer_size_bytes) {
+  return SbMicrophonePrivate::CreateMicrophone(id, sample_rate_in_hz, buffer_size_bytes);
+}
+
+void SbMicrophoneDestroy(SbMicrophone microphone) {
+  SbMicrophonePrivate::DestroyMicrophone(microphone);
+}
+
 bool SbMicrophoneClose(SbMicrophone microphone) {
   if (!SbMicrophoneIsValid(microphone)) {
     return false;

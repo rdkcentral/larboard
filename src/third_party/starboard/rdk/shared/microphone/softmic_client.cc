@@ -63,6 +63,7 @@ const uint32_t kRetrySleepUs = 20000;
 const char kDefaultWebSocketUrl[] = "ws://127.0.0.1:9881/mic";
 const char kWebSocketGuid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const char kHttpSwitchingProtocols[] = " 101 ";
+const char kLogTag[] = "SoftMic: ";
 
 constexpr uint8_t kWebSocketFinalFrameFlag = 0x80;
 constexpr uint8_t kWebSocketReservedFlagsMask = 0x70;
@@ -170,7 +171,7 @@ int SoftMicLogThreshold() {
       return kSoftMicLogError;
     }
 
-    SB_LOG(WARNING) << "Invalid SB_SOFTMIC_LOG_LEVEL='" << configured_level << "'; using WARNING";
+    SB_LOG(WARNING) << kLogTag << "Invalid SB_SOFTMIC_LOG_LEVEL='" << configured_level << "'; using WARNING";
     return kSoftMicLogWarning;
   }();
   return threshold;
@@ -713,7 +714,7 @@ class SoftMicClient {
     const int resolve_result = getaddrinfo(url.host.c_str(), url.port.c_str(), &hints, &addresses);
     if (resolve_result != 0) {
       if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-        SB_LOG(INFO) << "SoftMic address lookup failed for " << url_ << ": " << gai_strerror(resolve_result);
+        SB_LOG(INFO) << kLogTag << "Address lookup failed for " << url_ << ": " << gai_strerror(resolve_result);
       }
       return -1;
     }
@@ -723,7 +724,7 @@ class SoftMicClient {
       if (fd < 0) {
         const int socket_error = errno;
         if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-          SB_LOG(INFO) << "SoftMic socket creation failed for " << url_ << ": " << std::strerror(socket_error);
+          SB_LOG(INFO) << kLogTag << "Socket creation failed for " << url_ << ": " << std::strerror(socket_error);
         }
         continue;
       }
@@ -735,7 +736,7 @@ class SoftMicClient {
       }
       const int connect_error = errno;
       if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-        SB_LOG(INFO) << "SoftMic TCP connection failed for " << url_ << ": " << std::strerror(connect_error);
+        SB_LOG(INFO) << kLogTag << "TCP connection failed for " << url_ << ": " << std::strerror(connect_error);
       }
       close(fd);
     }
@@ -810,6 +811,8 @@ class SoftMicClient {
 
     // Binary frames append raw 16 kHz PCM bytes to the bounded microphone buffer.
     if (opcode == kWebSocketOpcodeBinary) {
+      ++audio_rx_frames_;
+      audio_rx_bytes_ += payload.size();
       std::lock_guard<std::mutex> lock(mutex_);
       if (opened_) {
         if (payload.size() >= kMaxBufferedAudioBytes) {
@@ -837,10 +840,10 @@ class SoftMicClient {
         std::lock_guard<std::mutex> lock(mutex_);
         audio_.clear();
         if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-          SB_LOG(INFO) << "Received SoftMic SYNC; cleared buffered audio";
+          SB_LOG(INFO) << kLogTag << "Received SoftMic SYNC; cleared buffered audio";
         }
       } else if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-        SB_LOG(INFO) << "Ignoring unrecognized SoftMic text frame";
+        SB_LOG(INFO) << kLogTag << "Ignoring unrecognized SoftMic text frame";
       }
     } else if (opcode != kWebSocketOpcodePong) {
       return false;
@@ -857,7 +860,7 @@ class SoftMicClient {
     ParsedUrl parsed;
     if (!ParseUrl(url_, &parsed)) {
       if (SoftMicLogEnabled(kSoftMicLogError)) {
-        SB_LOG(ERROR) << "Invalid SB_SOFTMIC_URL; expected ws://host:port/path";
+        SB_LOG(ERROR) << kLogTag << "Invalid SB_SOFTMIC_URL; expected ws://host:port/path";
       }
       return;
     }
@@ -874,23 +877,28 @@ class SoftMicClient {
           socket_fd_ = fd;
         }
         if (Handshake(fd, parsed)) {
+          audio_rx_frames_ = 0;
+          audio_rx_bytes_ = 0;
           if (SoftMicLogEnabled(kSoftMicLogInfo)) {
-            SB_LOG(INFO) << "Connected to softmic-daemon at " << url_;
+            SB_LOG(INFO) << kLogTag << "Connected to softmic-daemon at " << url_;
           }
           static const uint8_t sync_request[] = "{\"type\":\"SYNC_REQ\",\"version\":1}";
           if (!SendClientFrame(fd, kWebSocketOpcodeText,
                                sync_request, sizeof(sync_request) - 1) &&
               SoftMicLogEnabled(kSoftMicLogWarning)) {
-            SB_LOG(WARNING) << "Failed to send SoftMic SYNC_REQ";
+            SB_LOG(WARNING) << kLogTag << "Failed to send SYNC_REQ";
           }
           retry_ms = kRetryInitialMs;
           while (running_.load() && ReceiveFrame(fd)) {
           }
+          if (SoftMicLogEnabled(kSoftMicLogInfo)) {
+            SB_LOG(WARNING) << kLogTag << "Session: Rx frames=" << audio_rx_frames_ << " Rx bytes=" << audio_rx_bytes_;
+          }
           if (running_.load() && SoftMicLogEnabled(kSoftMicLogInfo)) {
-            SB_LOG(INFO) << "Disconnected from softmic-daemon";
+            SB_LOG(INFO) << kLogTag << "Disconnected from softmic-daemon";
           }
         } else if (SoftMicLogEnabled(kSoftMicLogWarning)) {
-          SB_LOG(WARNING) << "SoftMic WebSocket handshake failed at " << url_;
+          SB_LOG(WARNING) << kLogTag << "WebSocket handshake failed at " << url_;
         }
         {
           std::lock_guard<std::mutex> lock(socket_mutex_);
@@ -901,7 +909,7 @@ class SoftMicClient {
           }
         }
       } else if (SoftMicLogEnabled(kSoftMicLogDebug)) {
-        SB_LOG(INFO) << "SoftMic connect failed; retrying in " << retry_ms << " ms";
+        SB_LOG(INFO) << kLogTag << "Connect failed; retrying in " << retry_ms << " ms";
       }
       // Reconnect with bounded exponential backoff to avoid connection storms.
       for (uint32_t elapsed = 0; running_.load() && elapsed < retry_ms;
@@ -919,6 +927,8 @@ class SoftMicClient {
   std::mutex mutex_;
   std::deque<uint8_t> audio_;
   bool opened_;
+  uint64_t audio_rx_frames_ = 0;
+  uint64_t audio_rx_bytes_ = 0;
   std::thread worker_;
 };
 
@@ -960,7 +970,7 @@ class SbMicrophoneImpl : public SbMicrophonePrivate {
   int Read(void* out_audio_data, int audio_data_size) override {
     if (audio_data_size < kMinReadSizeBytes) {
       if (SoftMicLogEnabled(kSoftMicLogWarning)) {
-        SB_LOG(WARNING) << "SoftMic read size below minimum: " << audio_data_size;
+        SB_LOG(WARNING) << kLogTag << "Read size below minimum: " << audio_data_size;
       }
       return 0;
     }

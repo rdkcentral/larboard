@@ -1057,41 +1057,71 @@ extern "C" {
 SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
                                 int sample_rate_in_hz,
                                 int buffer_size_bytes) {
+#ifdef POC_MICROPHONE
   return SbMicrophonePrivate::CreateMicrophone(id, sample_rate_in_hz, buffer_size_bytes);
+#else
+  // Same as stub implementation.
+  return kSbMicrophoneInvalid;
+#endif  // POC_MICROPHONE
 }
 
 void SbMicrophoneDestroy(SbMicrophone microphone) {
+#ifdef POC_MICROPHONE
   SbMicrophonePrivate::DestroyMicrophone(microphone);
+#else
+  // Same as stub implementation.
+#endif  // POC_MICROPHONE
 }
 
 bool SbMicrophoneClose(SbMicrophone microphone) {
+#ifdef POC_MICROPHONE
   if (!SbMicrophoneIsValid(microphone)) {
     return false;
   }
   microphone->Close();
   return true;
+#else
+  // Same as stub implementation.
+  return false;
+#endif  // POC_MICROPHONE
 }
 
 bool SbMicrophoneOpen(SbMicrophone microphone) {
+#ifdef POC_MICROPHONE
   if (!SbMicrophoneIsValid(microphone)) {
     return false;
   }
   microphone->Open();
   return true;
+#else
+  // Same as stub implementation.
+  return false;
+#endif  // POC_MICROPHONE
 }
 
 int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
+#ifdef POC_MICROPHONE
   if (!SbMicrophoneIsValid(microphone)) {
     return 0;
   }
   return microphone->Read(out_data, data_size);
+#else
+  // Same as stub implementation.
+  return -1;
+#endif  // POC_MICROPHONE
 }
 
 bool SbMicrophoneIsSampleRateSupported(SbMicrophoneId id, int sample_rate_in_hz) {
+#ifdef POC_MICROPHONE
   return SbMicrophonePrivate::IsMicrophoneSampleRateSupported(id, sample_rate_in_hz);
+#else
+  // Same as stub implementation.
+  return false;
+#endif  // POC_MICROPHONE
 }
 
 int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_size) {
+#ifdef POC_MICROPHONE
   if (info_array_size <= 0) {
     return 1;  // Single microphone available
   }
@@ -1103,5 +1133,8 @@ int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_si
   out_info_array[0].label[sizeof(out_info_array[0].label) - 1] = '\0';
   return 1;
 }
-
+#else
+  // Same as stub implementation.
+  return 0;
+#endif  // POC_MICROPHONE
 }  // extern "C"

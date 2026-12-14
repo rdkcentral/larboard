@@ -932,8 +932,6 @@ class SoftMicClient {
   std::thread worker_;
 };
 
-/******************************** Porting Layer *********************************/
-
 /**
  * Implementation of SbMicrophone using SoftMicClient.
  * Provides methods to open, close, and read from the soft microphone.
@@ -1052,78 +1050,66 @@ void SbMicrophonePrivate::DestroyMicrophone(SbMicrophone microphone) {
   }
 }
 
-extern "C" {
+// ============================================================================
+// Forward declarations for implementation functions
+// ============================================================================
 
-SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
-                                int sample_rate_in_hz,
-                                int buffer_size_bytes) {
+SbMicrophone CreateMicrophoneImpl(SbMicrophoneId id,
+                                 int sample_rate_in_hz,
+                                 int buffer_size_bytes);
+void DestroyMicrophoneImpl(SbMicrophone microphone);
+bool CloseMicrophoneImpl(SbMicrophone microphone);
+bool OpenMicrophoneImpl(SbMicrophone microphone);
+int ReadMicrophoneImpl(SbMicrophone microphone, void* out_data, int data_size);
+bool IsSampleRateSupportedImpl(SbMicrophoneId id, int sample_rate_in_hz);
+int GetAvailableImpl(SbMicrophoneInfo* out_info_array, int info_array_size);
+
+// ============================================================================
+// Conditional implementation selection
+// ============================================================================
+
 #ifdef POC_MICROPHONE
+
+SbMicrophone CreateMicrophoneImpl(SbMicrophoneId id,
+                                 int sample_rate_in_hz,
+                                 int buffer_size_bytes) {
   return SbMicrophonePrivate::CreateMicrophone(id, sample_rate_in_hz, buffer_size_bytes);
-#else
-  // Same as stub implementation.
-  return kSbMicrophoneInvalid;
-#endif  // POC_MICROPHONE
 }
 
-void SbMicrophoneDestroy(SbMicrophone microphone) {
-#ifdef POC_MICROPHONE
+void DestroyMicrophoneImpl(SbMicrophone microphone) {
   SbMicrophonePrivate::DestroyMicrophone(microphone);
-#else
-  // Same as stub implementation.
-#endif  // POC_MICROPHONE
 }
 
-bool SbMicrophoneClose(SbMicrophone microphone) {
-#ifdef POC_MICROPHONE
+bool CloseMicrophoneImpl(SbMicrophone microphone) {
   if (!SbMicrophoneIsValid(microphone)) {
     return false;
   }
   microphone->Close();
   return true;
-#else
-  // Same as stub implementation.
-  return false;
-#endif  // POC_MICROPHONE
 }
 
-bool SbMicrophoneOpen(SbMicrophone microphone) {
-#ifdef POC_MICROPHONE
+bool OpenMicrophoneImpl(SbMicrophone microphone) {
   if (!SbMicrophoneIsValid(microphone)) {
     return false;
   }
   microphone->Open();
   return true;
-#else
-  // Same as stub implementation.
-  return false;
-#endif  // POC_MICROPHONE
 }
 
-int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
-#ifdef POC_MICROPHONE
+int ReadMicrophoneImpl(SbMicrophone microphone, void* out_data, int data_size) {
   if (!SbMicrophoneIsValid(microphone)) {
     return 0;
   }
   return microphone->Read(out_data, data_size);
-#else
-  // Same as stub implementation.
-  return -1;
-#endif  // POC_MICROPHONE
 }
 
-bool SbMicrophoneIsSampleRateSupported(SbMicrophoneId id, int sample_rate_in_hz) {
-#ifdef POC_MICROPHONE
+bool IsSampleRateSupportedImpl(SbMicrophoneId id, int sample_rate_in_hz) {
   return SbMicrophonePrivate::IsMicrophoneSampleRateSupported(id, sample_rate_in_hz);
-#else
-  // Same as stub implementation.
-  return false;
-#endif  // POC_MICROPHONE
 }
 
-int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_size) {
-#ifdef POC_MICROPHONE
+int GetAvailableImpl(SbMicrophoneInfo* out_info_array, int info_array_size) {
   if (info_array_size <= 0) {
-    return 1;  // Single microphone available
+    return 1;
   }
   if (out_info_array == nullptr) {
     return 0;
@@ -1133,8 +1119,70 @@ int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_si
   out_info_array[0].label[sizeof(out_info_array[0].label) - 1] = '\0';
   return 1;
 }
-#else
-  // Same as stub implementation.
+
+#else // !POC_MICROPHONE
+
+// Return values and behavior are the same as starboard stub implementation.
+SbMicrophone CreateMicrophoneImpl(SbMicrophoneId id,
+                                 int sample_rate_in_hz,
+                                 int buffer_size_bytes) {
+  return kSbMicrophoneInvalid;
+}
+
+void DestroyMicrophoneImpl(SbMicrophone microphone) {}
+
+bool CloseMicrophoneImpl(SbMicrophone microphone) { return false; }
+
+bool OpenMicrophoneImpl(SbMicrophone microphone) { return false; }
+
+int ReadMicrophoneImpl(SbMicrophone microphone, void* out_data, int data_size) {
+  return -1;
+}
+
+bool IsSampleRateSupportedImpl(SbMicrophoneId id, int sample_rate_in_hz) {
+  return false;
+}
+
+int GetAvailableImpl(SbMicrophoneInfo* out_info_array, int info_array_size) {
   return 0;
-#endif  // POC_MICROPHONE
+}
+
+#endif // !POC_MICROPHONE
+
+// ============================================================================
+// Starboard API wrappers
+// ============================================================================
+
+extern "C" {
+
+SbMicrophone SbMicrophoneCreate(SbMicrophoneId id,
+                                int sample_rate_in_hz,
+                                int buffer_size_bytes) {
+  return CreateMicrophoneImpl(id, sample_rate_in_hz, buffer_size_bytes);
+}
+
+void SbMicrophoneDestroy(SbMicrophone microphone) {
+  DestroyMicrophoneImpl(microphone);
+}
+
+bool SbMicrophoneClose(SbMicrophone microphone) {
+  return CloseMicrophoneImpl(microphone);
+}
+
+bool SbMicrophoneOpen(SbMicrophone microphone) {
+  return OpenMicrophoneImpl(microphone);
+}
+
+int SbMicrophoneRead(SbMicrophone microphone, void* out_data, int data_size) {
+  return ReadMicrophoneImpl(microphone, out_data, data_size);
+}
+
+bool SbMicrophoneIsSampleRateSupported(SbMicrophoneId id, int sample_rate_in_hz) {
+  return IsSampleRateSupportedImpl(id, sample_rate_in_hz);
+}
+
+int SbMicrophoneGetAvailable(SbMicrophoneInfo* out_info_array, int info_array_size) {
+  return GetAvailableImpl(out_info_array, info_array_size);
+}
+
 }  // extern "C"

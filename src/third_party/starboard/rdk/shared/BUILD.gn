@@ -38,6 +38,7 @@ declare_args() {
   rdk_enable_rdkservices_api = false
   rdk_enable_wpecryptography = false
   rdk_enable_firebolt_legacy_rpc_v1 = false
+  rdk_enable_poc_microphone = false
 }
 
 pkg_config("glib") {
@@ -92,6 +93,12 @@ if (rdk_enable_ocdm) {
   pkg_config("ocdm") {
     packages = [ "ocdm" ]
     defines = [ "HAS_OCDM=1" ]
+  }
+}
+
+if (rdk_enable_poc_microphone) {
+  config("poc_microphone") {
+    defines = [ "POC_MICROPHONE=1" ]
   }
 }
 
@@ -360,6 +367,12 @@ static_library("starboard_platform") {
   if (rdk_enable_wpecryptography) {
     configs += [
       ":wpecryptography",
+    ]
+  }
+
+  if (rdk_enable_poc_microphone) {
+    configs += [
+      ":poc_microphone",
     ]
   }
 

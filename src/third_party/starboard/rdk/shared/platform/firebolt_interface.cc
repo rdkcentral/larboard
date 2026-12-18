@@ -478,8 +478,11 @@ std::optional<bool> FireboltInterface::FireboltTextToSpeech::is_enabled() {
 }
 
 void FireboltInterface::FireboltTextToSpeech::set_is_enabled(bool enabled) {
-  std::unique_lock<std::mutex> lock { mutex_ };
-  is_enabled_ = enabled;
+  {
+    std::unique_lock<std::mutex> lock { mutex_ };
+    is_enabled_ = enabled;
+  }
+  Application::Get()->InjectAccessibilityTextToSpeechSettingsChangedEvent(enabled);
 }
 
 void FireboltInterface::FireboltTextToSpeech::init() {

@@ -380,6 +380,8 @@ public:
       notify_on_change &= (is_voice_guidance_enabled_ != enabled);
       is_voice_guidance_enabled_ = enabled;
     }
+    if (notify_on_change)
+      Application::Get()->InjectAccessibilityTextToSpeechSettingsChangedEvent(enabled);
   }
 
   bool GetVoiceGuidanceEnabled() const {
@@ -1443,7 +1445,7 @@ private:
 public:
   UserSettingsImpl() = default;
 
-  void Refresh() {
+  void Refresh(bool notify_on_change = false) {
     std::unique_lock lock(mutex_);
     if (!needs_refresh_)
       return;
@@ -1479,7 +1481,7 @@ public:
     needs_refresh_ = false;
 
     auto *accessibility = GetAccessibility();
-    accessibility->SetVoiceGuidanceEnabled(is_voice_guidance_enabled, false);
+    accessibility->SetVoiceGuidanceEnabled(is_voice_guidance_enabled, notify_on_change);
     accessibility->SetCaptionEnabled(is_cc_enabled, false);
     accessibility->SetHighContrastEnabled(is_highcontrast_enabled, false);
   }
@@ -1624,6 +1626,9 @@ void RDKServicesInterface::suspend() {
 }
 
 void RDKServicesInterface::resume() {
+  // Re-creates the subscriptions dropped on suspend and notifies the app
+  // if voice guidance was toggled while suspended.
+  GetUserSettings()->Refresh(true);
 }
 
 }  // namespace platform

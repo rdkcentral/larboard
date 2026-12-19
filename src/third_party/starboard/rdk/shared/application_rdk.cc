@@ -275,6 +275,10 @@ void Application::Inject(Event* e) {
     player::ForceStop();
   }
 
+  if (e && e->event && e->event->type == kSbEventTypeLink && e->event->data) {
+    SB_LOG(INFO) << "Dispatching link event uri=" << static_cast<const char*>(e->event->data);
+  }
+
   QueueApplication::Inject(e);
 }
 

@@ -63,6 +63,12 @@ void FireboltLifecycle::initialize() {
     auto intent = actions.intent();
     if (!intent) {
       SB_LOG(ERROR) << "actions.intent failed, error code = " << intent.error();
+      if (!_additional_data_url.empty()) {
+        link_.query().addUrlEncodedValue("additionalDataUrl", _additional_data_url);
+        auto link = link_.toString();
+        SB_LOG(INFO) << "App::SetStartLink uri=" << link;
+        Application::Get()->SetStartLink(link.c_str());
+      }
     } else {
       onIntent(*intent, true);
     }

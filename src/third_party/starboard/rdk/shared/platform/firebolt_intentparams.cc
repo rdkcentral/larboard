@@ -472,6 +472,8 @@ UriQuery IntentParams::toUriQuery(bool is_focused, const std::string& additional
     result.add("launch", launch);
   if (!result.contains("inApp"))
     result.add("inApp", context.inApp.value_or(is_focused) ? "true" : "false");
+  if (!additional_data_url.empty() && !result.contains("additionalDataUrl"))
+    result.addUrlEncodedValue("additionalDataUrl", additional_data_url);
 
   return result;
 }
